@@ -1,0 +1,6 @@
+# 최종보고 통계 분석 전용 (scripts/final_report). 운영 서버에는 설치하지 않는다.
+# 실행: uv run --with-requirements requirements-analysis.txt python -m scripts.final_report.run
+pandas==3.0.6
+numpy==2.5.3
+scipy==1.18.1
+statsmodels==0.15.0

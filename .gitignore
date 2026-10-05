@@ -41,3 +41,6 @@ frontend/nextdev.log
 
 # Codex CLI 상의 결과 (임시)
 .codex-last.md
+
+# 최종보고 통계 출력 — 운영 데이터 집계 결과, 저장소 업로드 금지
+backend/final_report_out/
