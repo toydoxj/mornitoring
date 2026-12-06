@@ -321,6 +321,9 @@ def _apply_final_result_update(
     final_result: str,
     final_result_raw: str | None,
     actor_user_id: int | None,
+    sheet_name: str = MANAGEMENT_SHEET_NAME,
+    excel_column: str = FINAL_RESULT_COLUMN,
+    reason_source: str = "ledger_phase_compare",
 ) -> None:
     before_final = building.final_result
     before_phase = building.current_phase
@@ -340,7 +343,7 @@ def _apply_final_result_update(
             to_phase="completed",
             trigger="import",
             actor_user_id=actor_user_id,
-            reason=f"ledger_phase_compare:final_result:{final_result}",
+            reason=f"{reason_source}:final_result:{final_result}",
         ))
 
     log_action(
@@ -357,8 +360,8 @@ def _apply_final_result_update(
         after_data={
             "mgmt_no": building.mgmt_no,
             "row": row_number,
-            "sheet": MANAGEMENT_SHEET_NAME,
-            "excel_column": FINAL_RESULT_COLUMN,
+            "sheet": sheet_name,
+            "excel_column": excel_column,
             "current_phase": "completed",
             "final_result": final_result,
             "final_result_raw": final_result_raw,
