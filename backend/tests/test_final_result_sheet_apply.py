@@ -20,6 +20,7 @@ from models.user import UserRole
 
 SHEET = "통합 보완대장"
 NEW_CODE = "excluded_no_submission"
+RUN = "fr-20261206-000000-test"
 
 
 def _make_xlsx(tmp_path, rows, *, header="최종\n판정결과", header_col=7):
@@ -101,7 +102,7 @@ def test_apply_writes_result_phase_transition_and_audit(tmp_path, db_session, ma
     db_session.commit()
     path = _make_xlsx(tmp_path, [("W-1", "대상제외(미제출)"), ("W-2", "대상제외")])
 
-    summary = plan_final_results(db_session, read_sheet_final_results(path), actor_user_id=None, apply=True)
+    summary = plan_final_results(db_session, read_sheet_final_results(path), actor_user_id=None, apply=True, run_id=RUN)
     db_session.commit()
 
     assert summary["applied"] is True and summary["to_update"] == 2
@@ -112,7 +113,7 @@ def test_apply_writes_result_phase_transition_and_audit(tmp_path, db_session, ma
     # 단계가 바뀐 건만 전환 이력이 생긴다
     logs = db_session.query(PhaseTransitionLog).all()
     assert [(log.mgmt_no, log.from_phase, log.to_phase) for log in logs] == [("W-1", "supplement_2", "completed")]
-    assert logs[0].reason == f"final_result_sheet_apply:final_result:{NEW_CODE}"
+    assert logs[0].reason == f"final_result_sheet_apply:final_result:{NEW_CODE}:run:{RUN}"
     # 감사 로그는 두 건 모두 남고, 덮어쓴 건의 이전 판정이 before_data 에 남는다
     audits = {a.after_data["mgmt_no"]: a for a in db_session.query(AuditLog).all()}
     assert set(audits) == {"W-1", "W-2"}
@@ -135,7 +136,7 @@ def test_apply_refuses_unmapped_or_missing(tmp_path, db_session, make_building):
     assert dry["unmapped"] == {"이상한값": 1}
 
     with pytest.raises(FinalResultSheetError, match="반영할 수 없다"):
-        plan_final_results(db_session, sheet, actor_user_id=None, apply=True)
+        plan_final_results(db_session, sheet, actor_user_id=None, apply=True, run_id=RUN)
     db_session.rollback()
     db_session.refresh(target)
     assert target.final_result is None
@@ -147,7 +148,7 @@ def test_matched_but_not_completed_is_counted_and_left_alone(tmp_path, db_sessio
     db_session.commit()
     path = _make_xlsx(tmp_path, [("M-1", "원적합")])
 
-    summary = plan_final_results(db_session, read_sheet_final_results(path), actor_user_id=None, apply=True)
+    summary = plan_final_results(db_session, read_sheet_final_results(path), actor_user_id=None, apply=True, run_id=RUN)
     db_session.commit()
 
     assert summary["matched"] == 1
@@ -184,6 +185,8 @@ def test_script_dry_run_changes_nothing(tmp_path, db_session, make_building, run
 def test_script_apply_refuses_when_expected_count_differs(tmp_path, db_session, make_building, make_user, run_script):
     user, _ = make_user(UserRole.CHIEF_SECRETARY)
     target = make_building(mgmt_no="C-2")
+    target.current_phase = "preliminary"
+    db_session.commit()
     path = _make_xlsx(tmp_path, [("C-2", "보완적합")])
     rollback_csv = tmp_path / "rollback.csv"
 
@@ -195,12 +198,13 @@ def test_script_apply_refuses_when_expected_count_differs(tmp_path, db_session, 
     assert code == 2
     assert not rollback_csv.exists()
     db_session.refresh(target)
-    assert target.final_result is None
+    assert target.final_result is None and target.current_phase == "preliminary"
 
 
 def test_script_apply_writes_rollback_csv_and_commits(tmp_path, db_session, make_building, make_user, run_script):
     user, _ = make_user(UserRole.CHIEF_SECRETARY)
     blank = make_building(mgmt_no="C-3")
+    blank.current_phase = "preliminary"
     done = make_building(mgmt_no="C-4")
     done.final_result, done.current_phase = "fail_simple_error", "completed"
     same = make_building(mgmt_no="C-5")
@@ -212,15 +216,19 @@ def test_script_apply_writes_rollback_csv_and_commits(tmp_path, db_session, make
     code = run_script([
         "--file", str(path), "--apply", "--expected-updates", "2", "--expected-phase-changes", "1",
         "--actor-user-id", str(user.id), "--rollback-csv", str(rollback_csv),
+    "--run-id", f"{RUN}-s",
     ])
 
     assert code == 0
     lines = rollback_csv.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == "mgmt_no,before_final_result,before_current_phase,after_final_result"
-    assert sorted(lines[1:]) == [
-        f"C-3,,,{NEW_CODE}",
-        "C-4,fail_simple_error,completed,fail_no_response",
+    assert lines[0] == (
+        "run_id,mgmt_no,before_final_result,before_current_phase,after_final_result,applied_updated_at"
+    )
+    assert sorted(line.rsplit(",", 1)[0] for line in lines[1:]) == [
+        f"{RUN}-s,C-3,,preliminary,{NEW_CODE}",
+        f"{RUN}-s,C-4,fail_simple_error,completed,fail_no_response",
     ]
+    assert all(line.rsplit(",", 1)[1] for line in lines[1:])  # 반영 직후 수정 시각이 빈 행이 없다
     db_session.expire_all()
     assert blank.final_result == NEW_CODE and blank.current_phase == "completed"
     assert done.final_result == "fail_no_response"
@@ -245,7 +253,7 @@ def test_verdict_row_without_mgmt_no_blocks_apply(tmp_path, db_session, make_bui
     dry = plan_final_results(db_session, sheet, actor_user_id=None, apply=False)
     assert dry["rows_without_mgmt_no"] == 1
     with pytest.raises(FinalResultSheetError, match="관리번호가 빈 판정 행 1건"):
-        plan_final_results(db_session, sheet, actor_user_id=None, apply=True)
+        plan_final_results(db_session, sheet, actor_user_id=None, apply=True, run_id=RUN)
     db_session.rollback()
     db_session.refresh(target)
     assert target.final_result is None
@@ -261,7 +269,7 @@ def test_changes_out_matches_applied_rows(tmp_path, db_session, make_building):
     changes = []
 
     summary = plan_final_results(
-        db_session, read_sheet_final_results(path), actor_user_id=None, apply=True, changes_out=changes,
+        db_session, read_sheet_final_results(path), actor_user_id=None, apply=True, run_id=RUN, changes_out=changes,
     )
     db_session.commit()
 
@@ -294,6 +302,8 @@ def test_script_refuses_when_phase_change_count_differs(tmp_path, db_session, ma
 def test_script_refuses_to_overwrite_existing_rollback_csv(tmp_path, db_session, make_building, make_user, run_script):
     user, _ = make_user(UserRole.CHIEF_SECRETARY)
     target = make_building(mgmt_no="C-7")
+    target.current_phase = "preliminary"
+    db_session.commit()
     path = _make_xlsx(tmp_path, [("C-7", "보완적합")])
     rollback_csv = tmp_path / "rollback.csv"
     rollback_csv.write_text("keep", encoding="utf-8")
@@ -316,6 +326,8 @@ def test_script_keeps_rollback_csv_renamed_when_commit_fails(
 
     user, _ = make_user(UserRole.CHIEF_SECRETARY)
     target = make_building(mgmt_no="C-8")
+    target.current_phase = "preliminary"
+    db_session.commit()
     path = _make_xlsx(tmp_path, [("C-8", "보완적합")])
     rollback_csv = tmp_path / "rollback.csv"
 
@@ -334,3 +346,19 @@ def test_script_keeps_rollback_csv_renamed_when_commit_fails(
     assert (tmp_path / "rollback.csv.commit-failed").exists()
     db_session.expire_all()
     assert target.final_result is None
+
+
+def test_apply_refuses_target_with_blank_phase(tmp_path, db_session, make_building):
+    """진행 단계가 빈 동은 이력을 남기며 되돌릴 수 없으므로 반영하지 않는다."""
+    target = make_building(mgmt_no="P-1")  # current_phase 가 비어 있다
+    sheet = read_sheet_final_results(_make_xlsx(tmp_path, [("P-1", "보완적합")]))
+
+    dry = plan_final_results(db_session, sheet, actor_user_id=None, apply=False)
+    assert dry["phase_blank_targets"] == 1
+
+    with pytest.raises(FinalResultSheetError, match="진행 단계가 빈 반영 대상 1건"):
+        plan_final_results(db_session, sheet, actor_user_id=None, apply=True, run_id=RUN)
+    db_session.rollback()
+    db_session.refresh(target)
+    assert target.final_result is None and target.current_phase is None
+    assert db_session.query(AuditLog).count() == 0
