@@ -70,6 +70,7 @@ const RESULT_VARIANT: Record<string, "default" | "secondary" | "destructive" | "
   fail_no_response: "destructive",
   fail: "destructive", // 레거시
   excluded: "secondary",
+  excluded_no_submission: "secondary",
 }
 
 /**
