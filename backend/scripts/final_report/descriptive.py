@@ -25,7 +25,7 @@ PHASE_LABELS = {
 FINAL_LABELS = {
     "pass": "적합", "pass_supplement": "보완적합", "fail_simple_error": "부적합(단순오류)",
     "fail_recalculate": "부적합(재계산)", "fail_no_response": "부적합(미회신)",
-    "excluded": "대상제외", "fail": "부적합(레거시)",
+    "excluded": "대상제외", "excluded_no_submission": "대상제외(미제출)", "fail": "부적합(레거시)",
 }
 
 

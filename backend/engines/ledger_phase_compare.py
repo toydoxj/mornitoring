@@ -140,7 +140,7 @@ def _parse_final_result(value) -> str | None:
     normalized = _normalize_text(text)
     if is_final_result_excluded(normalized):
         return None
-    # 6분류에 매핑되지 않는 값(재보완 단독 표기 등)은 유효 최종판정이 아니므로 None.
+    # 최종판정 분류에 매핑되지 않는 값(재보완 단독 표기 등)은 유효 최종판정이 아니므로 None.
     # 원문은 excel_final_result_raw 로 별도 보존된다.
     return FINAL_RESULT_MAP.get(normalized)
 
@@ -468,7 +468,7 @@ def compare_supplement_phase_with_db(
         elif final_status == "excel_final_result_missing":
             final_result_compare["excel_final_result_missing"] += 1
 
-        # 규칙 1: CW에 유효 최종판정 6분류가 명기되면 엑셀 단계를 완료로 간주.
+        # 규칙 1: CW에 유효 최종판정이 명기되면 엑셀 단계를 완료로 간주.
         # 재보완·이관·미기재 등 파싱 실패 행은 보완대장 제출 열 기준(_resolve_excel_phase)을 유지.
         cw_completed = excel_final_result is not None
         if cw_completed:

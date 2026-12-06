@@ -85,7 +85,9 @@ SCHEMA_GUIDE = f"""
 - buildings.final_result (문자열):
   'pass'(적합), 'pass_supplement'(보완적합), 'fail_simple_error'(부적합-단순오류),
   'fail_recalculate'(부적합-재계산), 'fail_no_response'(부적합-미회신),
-  'excluded'(대상제외), 'fail'(레거시 부적합, 신규 기입 없음)
+  'excluded'(대상제외), 'excluded_no_submission'(대상제외-미제출),
+  'fail'(레거시 부적합, 신규 기입 없음)
+  대상제외 전체는 final_result IN ('excluded', 'excluded_no_submission') 로 센다.
 
 주의: PostgreSQL enum 컬럼(phase, result, inappropriate_decision, users.role)은
 대문자 이름으로 저장되어 있다. 비교할 때 반드시 대문자를 쓰거나 `::text` 로

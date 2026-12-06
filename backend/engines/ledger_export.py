@@ -119,6 +119,7 @@ FINAL_RESULT_EXPORT_LABELS = {
     "fail_recalculate": "부적합(재계산)",
     "fail_no_response": "부적합(미회신)",
     "excluded": "대상제외",
+    "excluded_no_submission": "대상제외(미제출)",
     "fail": "부적합",  # 레거시
 }
 
