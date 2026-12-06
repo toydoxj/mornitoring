@@ -16,6 +16,7 @@ from engines.deploy_batch import (
     deploy_batch_filter,
     deploy_batch_of,
 )
+from engines.final_result_map import empty_final_counts
 from models.building import Building
 from models.reviewer import Reviewer
 from models.user import User, UserRole
@@ -639,7 +640,7 @@ def get_stats(
     total = totals_row.total or 0
     completed = totals_row.completed or 0
 
-    # 1-1) 최종 판정 6분류(+레거시) — 전체 현황 카드용
+    # 1-1) 최종 판정 7분류(+레거시) — 전체 현황 카드용
     final_rows = (
         _scoped(
             db.query(Building.final_result, sa_func.count(Building.id))
@@ -648,15 +649,7 @@ def get_stats(
         .group_by(Building.final_result)
         .all()
     )
-    final_counts = {
-        "pass": 0,               # 적합
-        "pass_supplement": 0,    # 보완적합
-        "fail_simple_error": 0,  # 부적합(단순오류)
-        "fail_recalculate": 0,   # 부적합(재계산)
-        "fail_no_response": 0,   # 부적합(미회신)
-        "excluded": 0,           # 대상제외
-        "fail": 0,               # 레거시 부적합 (신규 기입 없음, 기존 데이터 집계용)
-    }
+    final_counts = empty_final_counts()
     for key, count in final_rows:
         if key in final_counts:
             final_counts[key] = count
@@ -1791,8 +1784,8 @@ def get_stats(
         "deleted_submitted_reports_supplement": deleted_submitted_reports_supplement,
         "due_date_submission_stats": due_date_submission_stats,
         "completed": completed,
-        # 최종 판정 6분류(+레거시)
-        # (적합/보완적합/부적합(단순오류)/부적합(재계산)/부적합(미회신)/대상제외 + 레거시 부적합)
+        # 최종 판정 7분류(+레거시)
+        # (적합/보완적합/부적합(단순오류)/부적합(재계산)/부적합(미회신)/대상제외/대상제외(미제출) + 레거시 부적합)
         "final_counts": final_counts,
         # 배포차수별 건수·진행 현황 (배포차수 필터와 무관한 전체 분포)
         "deploy_batch_counts": deploy_batch_counts,
@@ -2312,15 +2305,7 @@ def my_stats(
     from sqlalchemy import and_, func as sa_func, or_
     from models.review_stage import ReviewStage
 
-    final_counts = {
-        "pass": 0,               # 적합
-        "pass_supplement": 0,    # 보완적합
-        "fail_simple_error": 0,  # 부적합(단순오류)
-        "fail_recalculate": 0,   # 부적합(재계산)
-        "fail_no_response": 0,   # 부적합(미회신)
-        "excluded": 0,           # 대상제외
-        "fail": 0,               # 레거시 부적합 (신규 기입 없음, 기존 데이터 집계용)
-    }
+    final_counts = empty_final_counts()
     reviewer_filter = _my_assignment_filter(db, current_user)
     summary = (
         db.query(

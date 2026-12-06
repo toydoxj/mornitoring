@@ -36,6 +36,7 @@ interface FinalCounts {
   fail_recalculate: number
   fail_no_response: number
   excluded: number
+  excluded_no_submission: number
   fail: number // 레거시 부적합 (신규 기입 없음, 기존 데이터 표시용)
 }
 
@@ -832,6 +833,7 @@ function FinalBucket({ counts }: { counts: FinalCounts }) {
     counts.fail_recalculate +
     counts.fail_no_response +
     counts.excluded +
+    counts.excluded_no_submission +
     counts.fail
   return (
     <div className="relative overflow-hidden rounded-xl border bg-white p-4 transition-all hover:shadow-md before:absolute before:left-0 before:top-0 before:h-full before:w-1 before:bg-violet-500">
@@ -849,6 +851,7 @@ function FinalBucket({ counts }: { counts: FinalCounts }) {
         <span>부적합(재계산) <strong className="text-red-700">{counts.fail_recalculate}</strong></span>
         <span>부적합(미회신) <strong className="text-red-700">{counts.fail_no_response}</strong></span>
         <span>대상제외 <strong className="text-slate-700">{counts.excluded}</strong></span>
+        <span>대상제외(미제출) <strong className="text-slate-700">{counts.excluded_no_submission}</strong></span>
         {counts.fail > 0 && (
           <span>부적합(기존) <strong className="text-red-700">{counts.fail}</strong></span>
         )}
@@ -1175,6 +1178,7 @@ function FlowStages({ stats }: { stats: DashboardStats }) {
     stats.final_counts.fail_recalculate +
     stats.final_counts.fail_no_response +
     stats.final_counts.excluded +
+    stats.final_counts.excluded_no_submission +
     stats.final_counts.fail
 
   return (
@@ -1222,6 +1226,7 @@ function FlowStages({ stats }: { stats: DashboardStats }) {
           { label: "부적합(재계산)", value: stats.final_counts.fail_recalculate },
           { label: "부적합(미회신)", value: stats.final_counts.fail_no_response },
           { label: "대상제외", value: stats.final_counts.excluded },
+          { label: "대상제외(미제출)", value: stats.final_counts.excluded_no_submission },
           ...(stats.final_counts.fail > 0
             ? [{ label: "부적합(기존)", value: stats.final_counts.fail }]
             : []),

@@ -19,6 +19,9 @@ SUPPLEMENT_SHEET_NAME = "통합 보완대장"
 MANAGEMENT_SHEET_NAME = "통합 관리대장"
 DATA_START_ROW = 5
 FINAL_RESULT_COLUMN = "CW"
+FINAL_RESULT_AUDIT_ACTION = "ledger_final_result_update"
+# 단계 전환 이력 reason 끝에 실행 식별 값을 붙일 때 쓰는 표지
+RUN_REASON_MARK = ":run:"
 
 PHASE_INDEX = {
     "assigned": 0,
@@ -140,7 +143,7 @@ def _parse_final_result(value) -> str | None:
     normalized = _normalize_text(text)
     if is_final_result_excluded(normalized):
         return None
-    # 6분류에 매핑되지 않는 값(재보완 단독 표기 등)은 유효 최종판정이 아니므로 None.
+    # 최종판정 분류에 매핑되지 않는 값(재보완 단독 표기 등)은 유효 최종판정이 아니므로 None.
     # 원문은 excel_final_result_raw 로 별도 보존된다.
     return FINAL_RESULT_MAP.get(normalized)
 
@@ -321,7 +324,12 @@ def _apply_final_result_update(
     final_result: str,
     final_result_raw: str | None,
     actor_user_id: int | None,
+    sheet_name: str = MANAGEMENT_SHEET_NAME,
+    excel_column: str = FINAL_RESULT_COLUMN,
+    reason_source: str = "ledger_phase_compare",
+    run_id: str | None = None,
 ) -> None:
+    """run_id 를 주면 단계 전환 이력의 reason 끝과 감사 로그 after_data 에 남긴다."""
     before_final = building.final_result
     before_phase = building.current_phase
     final_changed = before_final != final_result
@@ -331,6 +339,7 @@ def _apply_final_result_update(
 
     building.final_result = final_result
     building.current_phase = "completed"
+    run_suffix = f"{RUN_REASON_MARK}{run_id}" if run_id else ""
 
     if phase_changed:
         db.add(PhaseTransitionLog(
@@ -340,13 +349,24 @@ def _apply_final_result_update(
             to_phase="completed",
             trigger="import",
             actor_user_id=actor_user_id,
-            reason=f"ledger_phase_compare:final_result:{final_result}",
+            reason=f"{reason_source}:final_result:{final_result}{run_suffix}",
         ))
 
+    after_data: dict[str, object] = {
+        "mgmt_no": building.mgmt_no,
+        "row": row_number,
+        "sheet": sheet_name,
+        "excel_column": excel_column,
+        "current_phase": "completed",
+        "final_result": final_result,
+        "final_result_raw": final_result_raw,
+    }
+    if run_id:
+        after_data["run_id"] = run_id
     log_action(
         db,
         actor_user_id,
-        "ledger_final_result_update",
+        FINAL_RESULT_AUDIT_ACTION,
         "building",
         building.id,
         before_data={
@@ -354,15 +374,7 @@ def _apply_final_result_update(
             "current_phase": before_phase,
             "final_result": before_final,
         },
-        after_data={
-            "mgmt_no": building.mgmt_no,
-            "row": row_number,
-            "sheet": MANAGEMENT_SHEET_NAME,
-            "excel_column": FINAL_RESULT_COLUMN,
-            "current_phase": "completed",
-            "final_result": final_result,
-            "final_result_raw": final_result_raw,
-        },
+        after_data=after_data,
     )
 
 
@@ -468,7 +480,7 @@ def compare_supplement_phase_with_db(
         elif final_status == "excel_final_result_missing":
             final_result_compare["excel_final_result_missing"] += 1
 
-        # 규칙 1: CW에 유효 최종판정 6분류가 명기되면 엑셀 단계를 완료로 간주.
+        # 규칙 1: CW에 유효 최종판정이 명기되면 엑셀 단계를 완료로 간주.
         # 재보완·이관·미기재 등 파싱 실패 행은 보완대장 제출 열 기준(_resolve_excel_phase)을 유지.
         cw_completed = excel_final_result is not None
         if cw_completed:

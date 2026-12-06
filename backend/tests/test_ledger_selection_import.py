@@ -1001,6 +1001,7 @@ def test_parse_final_result_maps_six_categories():
     assert _parse_final_result("부적합\n(재계산)") == "fail_recalculate"
     assert _parse_final_result("부적합(미회신)") == "fail_no_response"
     assert _parse_final_result("대상제외") == "excluded"
+    assert _parse_final_result("대상제외(미제출)") == "excluded_no_submission"
     # 이관 계열은 최종 완료가 아니므로 제외 (None)
     assert _parse_final_result("차수이관") is None
     assert _parse_final_result("재보완(3차수 이관)") is None

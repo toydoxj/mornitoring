@@ -237,6 +237,7 @@ export const RESULT_LABELS: Record<string, string> = {
   fail: "부적합",
   fail_no_response: "부적합(미회신)",
   excluded: "대상제외",
+  excluded_no_submission: "대상제외(미제출)",
 }
 
 // 재제출 요청
