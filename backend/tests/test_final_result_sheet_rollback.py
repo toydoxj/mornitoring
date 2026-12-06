@@ -736,8 +736,7 @@ def test_scripts_hide_sql_parameters_on_db_error(tmp_path, db_session, make_buil
     assert _apply_by_script(tmp_path, apply_main, user, rollback_csv) == 0
 
     def _lock_timeout(*args, **kwargs):
-        raise OperationalError("SELECT ... FOR UPDATE", {"mgmt_no_1": ["B-1", "B-2"]}, Exception("lock timeout
-DETAIL: Failing row contains (B-1)"))
+        raise OperationalError("SELECT ... FOR UPDATE", {"mgmt_no_1": ["B-1", "B-2"]}, Exception("lock timeout" + chr(10) + "DETAIL: Failing row contains (B-1)"))
 
     monkeypatch.setattr(apply_script, "plan_final_results", _lock_timeout)
     monkeypatch.setattr(rollback_script, "plan_rollback", _lock_timeout)
