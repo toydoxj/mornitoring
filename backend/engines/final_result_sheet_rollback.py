@@ -38,6 +38,7 @@ from engines.final_result_sheet_apply import (
     QUERY_CHUNK_SIZE,
     RUN_ID_KEY,
     FinalResultSheetError,
+    building_columns_only,
     fetch_run_audits,
     is_blank_phase,
     lock_run_id,
@@ -166,7 +167,7 @@ def plan_rollback(
 
     building_map: dict[str, Building] = {}
     for chunk in _chunks(sorted(row.mgmt_no for row in rows)):
-        query = db.query(Building).filter(Building.mgmt_no.in_(chunk))
+        query = db.query(Building).options(building_columns_only()).filter(Building.mgmt_no.in_(chunk))
         if apply:
             query = query.populate_existing().with_for_update()
         for building in query.all():

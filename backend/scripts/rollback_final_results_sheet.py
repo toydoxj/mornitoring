@@ -34,14 +34,21 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from sqlalchemy.exc import DBAPIError
 
-from database import SessionLocal
-from engines.final_result_sheet_apply import FinalResultSheetError, make_run_id, set_lock_timeout
+from engines.final_result_sheet_apply import (
+    FinalResultSheetError,
+    make_run_id,
+    script_session_factory,
+    set_lock_timeout,
+)
 from engines.final_result_sheet_rollback import (
     ROLLBACK_RUN_ID_PREFIX,
     plan_rollback,
     read_rollback_csv,
 )
 from models.user import User
+
+# PostgreSQL 에서는 UPDATE 를 묶어 보내는 전용 세션을 쓴다 (잠금 유지 시간을 줄인다).
+SessionLocal = script_session_factory()
 
 EXIT_OK = 0
 EXIT_REFUSED = 2

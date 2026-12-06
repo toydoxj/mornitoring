@@ -16,6 +16,7 @@ current_phase(completed), 단계 전환 이력, 감사 로그를 함께 쓴다.
   - 이번 실행 식별 값(run_id)의 감사 로그가 바뀐 동마다 정확히 1건이고 이전·새 값이 맞다.
   - 이번 실행 식별 값의 단계 전환 이력이 단계가 바뀐 동마다 정확히 1건이고 앞·뒤 단계가 맞다.
 - 진행 단계가 빈 동이 반영 대상에 있으면 반영하지 않는다(이력을 남기며 되돌릴 수 없다).
+- 건축물에서는 관리번호, 최종판정, 진행 단계, 수정 시각 칸만 읽는다. 이름·지번 칸은 읽지 않는다.
 - commit/rollback 은 호출자가 한다.
 """
 
@@ -28,8 +29,11 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
-from sqlalchemy import func, text
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, func, text
+from sqlalchemy.orm import Session, load_only, sessionmaker
+
+import database
+from config import settings
 
 from engines.ledger_phase_compare import (
     DATA_START_ROW,
@@ -57,6 +61,9 @@ RUN_ID_KEY = "run_id"
 APPLIED_UPDATED_AT_KEY = "applied_updated_at"
 POSTGRESQL_DIALECT = "postgresql"
 MIN_LOCK_TIMEOUT_MS = 1
+SQLITE_URL_PREFIX = "sqlite"
+# psycopg2 에서 UPDATE 묶음을 여러 문장씩 한 번에 보낸다 (기본값은 문장마다 왕복한다).
+BATCH_EXECUTEMANY_MODE = "values_plus_batch"
 
 
 class FinalResultSheetError(ValueError):
@@ -91,6 +98,28 @@ class FinalResultChange:
     before_current_phase: str | None
     after_final_result: str
     applied_updated_at: str | None = None
+
+
+def script_session_factory():
+    """반영·되돌리기 스크립트용 세션 팩토리.
+
+    PostgreSQL 에서는 UPDATE 묶음을 여러 문장씩 한 번에 보내는 전용 엔진을 쓴다.
+    1,290동 반영의 DB 왕복이 2,600여 회에서 수십 회로 줄어 잠금 유지 시간이 줄어든다.
+    이 방식은 UPDATE 가 맞춘 행 수를 드라이버가 알려 주지 않는다. 그래서 반영 뒤
+    DB 에서 다시 읽는 검산(관리번호별 값, 동별 기록)이 반드시 뒤따라야 한다.
+    """
+    url = settings.sqlalchemy_database_url
+    if url.startswith(SQLITE_URL_PREFIX):
+        return database.SessionLocal
+    engine = create_engine(url, pool_pre_ping=True, executemany_mode=BATCH_EXECUTEMANY_MODE)
+    return sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def building_columns_only():
+    """건축물에서 읽을 칸을 좁힌다 (id 는 자동 포함). 이름·지번 같은 칸은 읽지 않는다."""
+    return load_only(
+        Building.mgmt_no, Building.final_result, Building.current_phase, Building.updated_at, raiseload=True,
+    )
 
 
 def make_run_id(prefix: str = RUN_ID_PREFIX) -> str:
@@ -300,7 +329,7 @@ def plan_final_results(
     mgmt_nos = sorted(sheet.rows)
     for start in range(0, len(mgmt_nos), QUERY_CHUNK_SIZE):
         chunk = mgmt_nos[start:start + QUERY_CHUNK_SIZE]
-        query = db.query(Building).filter(Building.mgmt_no.in_(chunk))
+        query = db.query(Building).options(building_columns_only()).filter(Building.mgmt_no.in_(chunk))
         if apply:
             query = query.populate_existing().with_for_update()
         for building in query.all():
@@ -439,6 +468,15 @@ def plan_final_results(
     for audit in fetch_run_audits(db, action=FINAL_RESULT_AUDIT_ACTION, run_id=run_id):
         audit.after_data = {**audit.after_data, APPLIED_UPDATED_AT_KEY: updated_at_by_id[audit.target_id]}
     db.flush()
+    # 묶음 UPDATE 는 맞춘 행 수를 알려 주지 않는다. 감사 로그에 쓴 시각을 DB 에서 다시 읽어 견준다.
+    stored = dict(
+        db.query(AuditLog.target_id, AuditLog.after_data[APPLIED_UPDATED_AT_KEY].as_string())
+        .filter(*_run_audit_filter(FINAL_RESULT_AUDIT_ACTION, run_id))
+        .all()
+    )
+    if stored != updated_at_by_id:
+        bad = sum(1 for building_id, value in updated_at_by_id.items() if stored.get(building_id) != value)
+        raise FinalResultSheetError(f"감사 로그의 반영 직후 수정 시각이 맞지 않는 동 {bad}건")
     if changes_out is not None:
         changes_out.extend(
             replace(change, applied_updated_at=updated_at_by_mgmt_no.get(change.mgmt_no)) for change in changes

@@ -757,3 +757,65 @@ def test_scripts_hide_sql_parameters_on_db_error(tmp_path, db_session, make_buil
     assert "lock timeout" in captured.err
     assert "B-1" not in captured.err and "B-1" not in captured.out
     assert not (tmp_path / "second.csv").exists()
+
+
+# ── 읽는 칸의 범위 ───────────────────────────────────────────────────────────
+
+def test_engines_do_not_read_name_or_address_columns(tmp_path, db_session, make_building):
+    """dry 실행, 반영, 되돌리기는 건축물 이름·지번 같은 칸을 읽지 않는다."""
+    from sqlalchemy import event
+
+    _seed(db_session, make_building)
+    statements: list[str] = []
+
+    def _record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    bind = db_session.get_bind()
+    event.listen(bind, "before_cursor_execute", _record)
+    try:
+        sheet = read_sheet_final_results(_make_xlsx(tmp_path, ROWS))
+        plan_final_results(db_session, sheet, actor_user_id=None, apply=False)
+        db_session.rollback()
+        _, changes = _apply(db_session, tmp_path)
+        source_run_id, rows = read_rollback_csv(_write_csv(tmp_path, changes))
+        plan_rollback(
+            db_session, rows, source_run_id=source_run_id, rollback_run_id=RUN_BACK, actor_user_id=None, apply=True,
+        )
+        db_session.commit()
+    finally:
+        event.remove(bind, "before_cursor_execute", _record)
+
+    building_selects = [s for s in statements if s.lstrip().upper().startswith("SELECT") and "buildings" in s]
+    assert building_selects
+    for column in ("building_name", "address", "lot_number", "struct_eng_name", "reviewer_id"):
+        assert not any(column in s for s in building_selects), column
+
+
+def test_script_session_factory_uses_app_session_on_sqlite():
+    import database
+
+    assert apply_engine.script_session_factory() is database.SessionLocal
+
+
+def test_apply_refuses_when_applied_time_is_not_stored_in_audit(tmp_path, db_session, make_building, monkeypatch):
+    """감사 로그에 반영 직후 수정 시각이 실제로 저장되지 않았으면 커밋 전에 거부한다."""
+    _seed(db_session, make_building)
+    real_fetch = apply_engine.fetch_run_audits
+    calls = {"n": 0}
+
+    def _detached_on_second_call(db, **kwargs):
+        calls["n"] += 1
+        audits = real_fetch(db, **kwargs)
+        if calls["n"] == 2:  # 두 번째 호출이 시각을 써 넣는 곳이다. 세션에서 떼어 저장되지 않게 한다.
+            for audit in audits:
+                db.expunge(audit)
+        return audits
+
+    monkeypatch.setattr(apply_engine, "fetch_run_audits", _detached_on_second_call)
+    with pytest.raises(FinalResultSheetError, match="반영 직후 수정 시각이 맞지 않는 동 2건"):
+        plan_final_results(
+            db_session, read_sheet_final_results(_make_xlsx(tmp_path, ROWS)),
+            actor_user_id=None, apply=True, run_id=RUN,
+        )
+    db_session.rollback()
